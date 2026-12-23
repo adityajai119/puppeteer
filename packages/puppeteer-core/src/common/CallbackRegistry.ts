@@ -8,6 +8,7 @@ import {Deferred} from '../util/Deferred.js';
 import {rewriteError} from '../util/ErrorLike.js';
 import type {GetIdFn} from '../util/incremental-id-generator.js';
 
+import type {ConnectionCloseDetails} from './ConnectionTransport.js';
 import {DEBUG_PREFIXES, type Logger} from './Debug.js';
 import {ProtocolError, TargetCloseError} from './Errors.js';
 
@@ -107,10 +108,15 @@ export class CallbackRegistry {
     callback.resolve(value);
   }
 
-  clear(): void {
+  clear(details?: ConnectionCloseDetails): void {
     for (const callback of this.#callbacks.values()) {
       // TODO: probably we can accept error messages as params.
-      this._reject(callback, new TargetCloseError('Target closed'));
+      const error = new TargetCloseError('Target closed');
+      if (details) {
+        error.closeCode = details.closeCode;
+        error.closeMessage = details.closeMessage;
+      }
+      this._reject(callback, error);
     }
     this.#callbacks.clear();
   }

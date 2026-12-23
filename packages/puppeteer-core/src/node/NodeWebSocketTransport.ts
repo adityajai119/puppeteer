@@ -5,7 +5,10 @@
  */
 import NodeWebSocket from 'ws';
 
-import type {ConnectionTransport} from '../common/ConnectionTransport.js';
+import type {
+  ConnectionCloseDetails,
+  ConnectionTransport,
+} from '../common/ConnectionTransport.js';
 import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
 import {packageVersion} from '../util/version.js';
 
@@ -112,7 +115,7 @@ export class NodeWebSocketTransport implements ConnectionTransport {
   #logger: Logger;
   #keepAliveTimer?: NodeJS.Timeout;
   onmessage?: (message: NodeWebSocket.Data) => void;
-  onclose?: () => void;
+  onclose?: (details?: ConnectionCloseDetails) => void;
 
   constructor(
     ws: NodeWebSocket,
@@ -126,10 +129,13 @@ export class NodeWebSocketTransport implements ConnectionTransport {
         this.onmessage.call(null, event.data);
       }
     });
-    this.#ws.addEventListener('close', () => {
+    this.#ws.addEventListener('close', event => {
       this.#stopKeepAlive();
       if (this.onclose) {
-        this.onclose.call(null);
+        this.onclose.call(null, {
+          closeCode: event.code,
+          closeMessage: event.reason,
+        });
       }
     });
     // Silently log all errors - we don't know what to do with them.

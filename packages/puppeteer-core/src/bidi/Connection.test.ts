@@ -9,6 +9,7 @@ import {describe, it} from 'node:test';
 import expect from 'expect';
 
 import type {ConnectionTransport} from '../common/ConnectionTransport.js';
+import {ConnectionClosedError} from '../common/Errors.js';
 import {createIncrementalIdGenerator} from '../util/incremental-id-generator.js';
 
 import {BidiConnection} from './Connection.js';
@@ -105,5 +106,40 @@ describe('WebDriver BiDi Connection', () => {
     connection.unbind();
     expect(closedCount).toBe(0);
     expect(transport.closed).toBe(false);
+  });
+
+  it('attaches the transport close details to connection errors', async () => {
+    const transport = new TestConnectionTransport();
+    const connection = new BidiConnection(
+      'ws://127.0.0.1',
+      transport,
+      createIncrementalIdGenerator(),
+      0,
+      undefined,
+      () => {
+        return undefined;
+      },
+    );
+
+    const pending = connection.send('session.new', {capabilities: {}});
+    (transport as ConnectionTransport).onclose?.({
+      closeCode: 4001,
+      closeMessage: 'proxy discarded',
+    });
+
+    const pendingError = await pending.catch(error => {
+      return error;
+    });
+    expect(pendingError.closeCode).toBe(4001);
+    expect(pendingError.closeMessage).toBe('proxy discarded');
+
+    const afterClose = await connection
+      .send('session.new', {capabilities: {}})
+      .catch(error => {
+        return error;
+      });
+    expect(afterClose).toBeInstanceOf(ConnectionClosedError);
+    expect(afterClose.closeCode).toBe(4001);
+    expect(afterClose.closeMessage).toBe('proxy discarded');
   });
 });

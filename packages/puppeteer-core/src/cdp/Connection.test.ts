@@ -8,7 +8,11 @@ import {afterEach, describe, it} from 'node:test';
 
 import expect from 'expect';
 
-import type {ConnectionTransport} from '../common/ConnectionTransport.js';
+import type {
+  ConnectionCloseDetails,
+  ConnectionTransport,
+} from '../common/ConnectionTransport.js';
+import {ConnectionClosedError, TargetCloseError} from '../common/Errors.js';
 import {createIncrementalIdGenerator} from '../util/incremental-id-generator.js';
 
 import {Connection} from './Connection.js';
@@ -25,7 +29,7 @@ interface SentCommand {
  */
 class MockTransport implements ConnectionTransport {
   onmessage?: (message: string) => void;
-  onclose?: () => void;
+  onclose?: (details?: ConnectionCloseDetails) => void;
   readonly sent: SentCommand[] = [];
   closed = false;
 
@@ -35,6 +39,14 @@ class MockTransport implements ConnectionTransport {
 
   close(): void {
     this.closed = true;
+  }
+
+  /**
+   * Closes the transport the way a WebSocket does, reporting how the peer
+   * ended the connection when it sent a close frame.
+   */
+  simulateClose(details?: ConnectionCloseDetails): void {
+    this.onclose?.(details);
   }
 
   /**
@@ -95,6 +107,89 @@ describe('Connection', () => {
     for (const connection of connections.splice(0)) {
       connection.dispose();
     }
+  });
+
+  describe('close details', () => {
+    it('should expose the close details on pending commands', async () => {
+      const {connection, transport} = createConnection();
+      const command = connection.send('Browser.getVersion');
+
+      transport.simulateClose({
+        closeCode: 4001,
+        closeMessage: 'proxy discarded',
+      });
+
+      const error = await command.catch(error => {
+        return error;
+      });
+      expect(error).toBeInstanceOf(TargetCloseError);
+      expect(error.closeCode).toBe(4001);
+      expect(error.closeMessage).toBe('proxy discarded');
+    });
+
+    it('should expose the close details on commands sent after the connection closed', async () => {
+      const {connection, transport} = createConnection();
+
+      transport.simulateClose({closeCode: 1006, closeMessage: ''});
+
+      const error = await connection.send('Browser.getVersion').catch(error => {
+        return error;
+      });
+      expect(error).toBeInstanceOf(ConnectionClosedError);
+      expect(error.closeCode).toBe(1006);
+      expect(error.closeMessage).toBe('');
+    });
+
+    it('should expose the close details on pending session commands', async () => {
+      const {connection, transport} = createConnection();
+      const attach = connection._createSession({targetId}, false);
+      transport.acceptAttach(transport.sent[0]!, 'session-id');
+      const session = await attach;
+
+      const command = session.send('Runtime.evaluate', {expression: '1'});
+      transport.simulateClose({
+        closeCode: 4001,
+        closeMessage: 'proxy discarded',
+      });
+
+      const error = await command.catch(error => {
+        return error;
+      });
+      expect(error).toBeInstanceOf(TargetCloseError);
+      expect(error.closeCode).toBe(4001);
+      expect(error.closeMessage).toBe('proxy discarded');
+    });
+
+    it('should expose the close details on session commands sent after the connection closed', async () => {
+      const {connection, transport} = createConnection();
+      const attach = connection._createSession({targetId}, false);
+      transport.acceptAttach(transport.sent[0]!, 'session-id');
+      const session = await attach;
+
+      transport.simulateClose({closeCode: 1006, closeMessage: ''});
+
+      const error = await session
+        .send('Runtime.evaluate', {expression: '1'})
+        .catch(error => {
+          return error;
+        });
+      expect(error).toBeInstanceOf(TargetCloseError);
+      expect(error.closeCode).toBe(1006);
+      expect(error.closeMessage).toBe('');
+    });
+
+    it('should not set close details when the transport does not report them', async () => {
+      const {connection, transport} = createConnection();
+      const command = connection.send('Browser.getVersion');
+
+      transport.simulateClose();
+
+      const error = await command.catch(error => {
+        return error;
+      });
+      expect(error.closeCode).toBeUndefined();
+      expect(error.closeMessage).toBeUndefined();
+    });
   });
 
   describe('isAutoAttached', () => {

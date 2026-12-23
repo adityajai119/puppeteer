@@ -13,6 +13,7 @@ import {
   type CommandOptions,
 } from '../api/CDPSession.js';
 import {CallbackRegistry} from '../common/CallbackRegistry.js';
+import type {ConnectionCloseDetails} from '../common/ConnectionTransport.js';
 import type {Logger} from '../common/Debug.js';
 import {TargetCloseError} from '../common/Errors.js';
 import {assert} from '../util/assert.js';
@@ -97,11 +98,15 @@ export class CdpCDPSession extends CDPSession {
     options?: CommandOptions,
   ): Promise<ProtocolMapping.Commands[T]['returnType']> {
     if (this.detached) {
-      return Promise.reject(
-        new TargetCloseError(
-          `Protocol error (${method}): Session closed. Most likely the ${this.#targetType} has been closed.`,
-        ),
+      const error = new TargetCloseError(
+        `Protocol error (${method}): Session closed. Most likely the ${this.#targetType} has been closed.`,
       );
+      const details = this.#connection._closeDetails;
+      if (details) {
+        error.closeCode = details.closeCode;
+        error.closeMessage = details.closeMessage;
+      }
+      return Promise.reject(error);
     }
     return this.#connection
       ._rawSend(this.#callbacks, method, params, this.#sessionId, options)
@@ -167,8 +172,8 @@ export class CdpCDPSession extends CDPSession {
   /**
    * @internal
    */
-  onClosed(): void {
-    this.#callbacks.clear();
+  onClosed(details?: ConnectionCloseDetails): void {
+    this.#callbacks.clear(details);
     this.#detached = true;
     this.emit(CDPSessionEvent.Disconnected, undefined);
   }

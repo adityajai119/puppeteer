@@ -98,7 +98,9 @@ describe('NodeWebSocketTransport', () => {
       );
 
       const closed = new Promise<void>(resolve => {
-        keepAliveTransport!.onclose = resolve;
+        keepAliveTransport!.onclose = () => {
+          resolve();
+        };
       });
       // Resolves only if the missing pong is detected; the test times out
       // otherwise, which is exactly the reported bug.
@@ -203,11 +205,75 @@ describe('NodeWebSocketTransport', () => {
         received = true;
       };
       await new Promise<void>(resolve => {
-        maxPayloadTransport!.onclose = resolve;
+        maxPayloadTransport!.onclose = () => {
+          resolve();
+        };
       });
       expect(received).toBe(false);
     });
   });
+  describe('close details', () => {
+    let detailsWss: WebSocketServer | undefined;
+    let detailsTransport: NodeWebSocketTransport | undefined;
+
+    afterEach(() => {
+      detailsTransport?.close();
+      detailsTransport = undefined;
+      detailsWss?.close();
+      detailsWss = undefined;
+    });
+
+    it('forwards the close code and reason of a close frame', async () => {
+      detailsWss = new WebSocketServer({port: 0});
+      detailsWss.on('connection', c => {
+        c.once('message', () => {
+          c.close(4001, 'proxy unavailable');
+        });
+      });
+      detailsTransport = await NodeWebSocketTransport.create(
+        `ws://127.0.0.1:${(detailsWss.address() as AddressInfo).port}`,
+        undefined,
+        () => {
+          return undefined;
+        },
+      );
+
+      const closed = new Promise(resolve => {
+        detailsTransport!.onclose = resolve;
+      });
+      detailsTransport.send('go');
+      expect(await closed).toEqual({
+        closeCode: 4001,
+        closeMessage: 'proxy unavailable',
+      });
+    });
+
+    it('reports a connection dropped without a close frame as 1006', async () => {
+      detailsWss = new WebSocketServer({port: 0});
+      detailsWss.on('connection', c => {
+        c.once('message', () => {
+          c.terminate();
+        });
+      });
+      detailsTransport = await NodeWebSocketTransport.create(
+        `ws://127.0.0.1:${(detailsWss.address() as AddressInfo).port}`,
+        undefined,
+        () => {
+          return undefined;
+        },
+      );
+
+      const closed = new Promise(resolve => {
+        detailsTransport!.onclose = resolve;
+      });
+      detailsTransport.send('go');
+      expect(await closed).toEqual({
+        closeCode: 1006,
+        closeMessage: '',
+      });
+    });
+  });
+
   describe('handshakeTimeout', () => {
     let silentServer: Server | undefined;
     const sockets: Socket[] = [];

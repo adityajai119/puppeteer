@@ -3,7 +3,10 @@
  * Copyright 2020 Google Inc.
  * SPDX-License-Identifier: Apache-2.0
  */
-import type {ConnectionTransport} from './ConnectionTransport.js';
+import type {
+  ConnectionCloseDetails,
+  ConnectionTransport,
+} from './ConnectionTransport.js';
 import {DEBUG_PREFIXES, type Logger} from './Debug.js';
 
 /**
@@ -40,7 +43,7 @@ export class BrowserWebSocketTransport implements ConnectionTransport {
   #ws: WebSocket;
   #logger: Logger;
   onmessage?: (message: string) => void;
-  onclose?: () => void;
+  onclose?: (details?: ConnectionCloseDetails) => void;
 
   constructor(ws: WebSocket, logger: Logger) {
     this.#ws = ws;
@@ -50,9 +53,12 @@ export class BrowserWebSocketTransport implements ConnectionTransport {
         this.onmessage.call(null, event.data);
       }
     });
-    this.#ws.addEventListener('close', () => {
+    this.#ws.addEventListener('close', event => {
       if (this.onclose) {
-        this.onclose.call(null);
+        this.onclose.call(null, {
+          closeCode: event.code,
+          closeMessage: event.reason,
+        });
       }
     });
     // Silently log all errors - we don't know what to do with them.

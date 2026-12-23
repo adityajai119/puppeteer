@@ -14,7 +14,10 @@ import {
   type CDPSessionEvents,
 } from '../api/CDPSession.js';
 import {CallbackRegistry} from '../common/CallbackRegistry.js';
-import type {ConnectionTransport} from '../common/ConnectionTransport.js';
+import type {
+  ConnectionCloseDetails,
+  ConnectionTransport,
+} from '../common/ConnectionTransport.js';
 import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
 import {ConnectionClosedError, TargetCloseError} from '../common/Errors.js';
 import {EventEmitter} from '../common/EventEmitter.js';
@@ -36,6 +39,7 @@ export class Connection extends EventEmitter<CDPSessionEvents> {
   #timeout: number;
   #sessions = new Map<string, CdpCDPSession>();
   #closed = false;
+  #closedDetails?: ConnectionCloseDetails;
   /**
    * Number of in-flight manual attaches per target. A target can have several
    * at once (e.g. concurrent `page.createCDPSession()` calls), and it must stay
@@ -115,6 +119,13 @@ export class Connection extends EventEmitter<CDPSessionEvents> {
   /**
    * @internal
    */
+  get _closeDetails(): ConnectionCloseDetails | undefined {
+    return this.#closedDetails;
+  }
+
+  /**
+   * @internal
+   */
   get _idGenerator(): GetIdFn {
     return this.#idGenerator;
   }
@@ -170,7 +181,9 @@ export class Connection extends EventEmitter<CDPSessionEvents> {
     options?: CommandOptions,
   ): Promise<ProtocolMapping.Commands[T]['returnType']> {
     if (this.#closed) {
-      return Promise.reject(new ConnectionClosedError('Connection closed.'));
+      const error = new ConnectionClosedError('Connection closed.');
+      this.#applyCloseDetails(error);
+      return Promise.reject(error);
     }
     if (
       method === 'Network.emulateNetworkConditions' &&
@@ -273,19 +286,31 @@ export class Connection extends EventEmitter<CDPSessionEvents> {
     }
   }
 
-  #onClose(): void {
+  #onClose(details?: ConnectionCloseDetails): void {
     if (this.#closed) {
       return;
     }
     this.#closed = true;
+    this.#closedDetails = details;
     this.#transport.onmessage = undefined;
     this.#transport.onclose = undefined;
-    this.#callbacks.clear();
+    this.#callbacks.clear(details);
     for (const session of this.#sessions.values()) {
-      session.onClosed();
+      session.onClosed(details);
     }
     this.#sessions.clear();
     this.emit(CDPSessionEvent.Disconnected, undefined);
+  }
+
+  /**
+   * Copies the close details of the transport onto an error so callers can
+   * tell why the connection went away.
+   */
+  #applyCloseDetails(error: ConnectionClosedError): void {
+    if (this.#closedDetails) {
+      error.closeCode = this.#closedDetails.closeCode;
+      error.closeMessage = this.#closedDetails.closeMessage;
+    }
   }
 
   dispose(): void {

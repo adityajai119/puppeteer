@@ -8,7 +8,10 @@ import type {Protocol as ChromiumBidi} from 'chromium-bidi';
 import type * as Bidi from 'webdriver-bidi-protocol';
 
 import {CallbackRegistry} from '../common/CallbackRegistry.js';
-import type {ConnectionTransport} from '../common/ConnectionTransport.js';
+import type {
+  ConnectionCloseDetails,
+  ConnectionTransport,
+} from '../common/ConnectionTransport.js';
 import {DEBUG_PREFIXES, type Logger} from '../common/Debug.js';
 import {ConnectionClosedError} from '../common/Errors.js';
 import type {EventsWithWildcard} from '../common/EventEmitter.js';
@@ -54,6 +57,7 @@ export class BidiConnection
   #delay: number;
   #timeout = 0;
   #closed = false;
+  #closedDetails?: ConnectionCloseDetails;
   #logger?: Logger;
   #callbacks: CallbackRegistry;
   #emitters: Array<EventEmitter<any>> = [];
@@ -130,7 +134,12 @@ export class BidiConnection
     timeout?: number,
   ): Promise<{result: Commands[T]['returnType']}> {
     if (this.#closed) {
-      return Promise.reject(new ConnectionClosedError('Connection closed.'));
+      const error = new ConnectionClosedError('Connection closed.');
+      if (this.#closedDetails) {
+        error.closeCode = this.#closedDetails.closeCode;
+        error.closeMessage = this.#closedDetails.closeMessage;
+      }
+      return Promise.reject(error);
     }
     return this.#callbacks.create(method, timeout ?? this.#timeout, id => {
       const stringifiedMessage = JSON.stringify({
@@ -208,13 +217,14 @@ export class BidiConnection
     this.#transport.onmessage = () => {};
     this.#transport.onclose = () => {};
 
-    this.#callbacks.clear();
+    this.#callbacks.clear(this.#closedDetails);
   }
 
-  #onClose(): void {
+  #onClose(details?: ConnectionCloseDetails): void {
     if (this.#closed) {
       return;
     }
+    this.#closedDetails = details;
     this.unbind();
     this.emit('closed', undefined);
   }

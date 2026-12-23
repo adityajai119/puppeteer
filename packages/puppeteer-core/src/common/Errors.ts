@@ -62,6 +62,8 @@ export class ElementCoveredError extends PuppeteerError {}
 export class ProtocolError extends PuppeteerError {
   #code?: number;
   #originalMessage = '';
+  #closeCode?: number;
+  #closeMessage?: string;
 
   set code(code: number | undefined) {
     this.#code = code;
@@ -83,6 +85,34 @@ export class ProtocolError extends PuppeteerError {
    */
   get originalMessage(): string {
     return this.#originalMessage;
+  }
+
+  set closeCode(closeCode: number | undefined) {
+    this.#closeCode = closeCode;
+  }
+  /**
+   * The WebSocket close code reported by the transport, if the error happened
+   * because the connection was closed with a close frame.
+   *
+   * @readonly
+   * @public
+   */
+  get closeCode(): number | undefined {
+    return this.#closeCode;
+  }
+
+  set closeMessage(closeMessage: string | undefined) {
+    this.#closeMessage = closeMessage;
+  }
+  /**
+   * The WebSocket close reason reported by the transport, if the error happened
+   * because the connection was closed with a close frame.
+   *
+   * @readonly
+   * @public
+   */
+  get closeMessage(): string | undefined {
+    return this.#closeMessage;
   }
 }
 
