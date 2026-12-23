@@ -743,6 +743,23 @@ describe('Page', function () {
       abortController.abort();
       await expect(task).rejects.toThrow(/aborted/);
     });
+
+    it('should keep the cause of a custom abort reason', async () => {
+      const {page, server} = await getTestState();
+
+      const cause = new Error('original cause');
+      const reason = new Error('custom abort reason', {cause});
+      const abortController = new AbortController();
+      abortController.abort(reason);
+
+      await page.goto(server.EMPTY_PAGE);
+      await expect(
+        page.waitForRequest(server.PREFIX + '/abortme', {
+          signal: abortController.signal,
+        }),
+      ).rejects.toBe(reason);
+      expect(reason.cause).toBe(cause);
+    });
   });
 
   describe('Page.waitForResponse', function () {

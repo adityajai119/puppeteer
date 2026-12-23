@@ -304,6 +304,23 @@ describe('navigation', function () {
       abortController.abort();
       await expect(navigation).rejects.toThrow(/aborted/);
     });
+    it('should keep the cause of a custom abort reason', async () => {
+      const {page, server} = await getTestState();
+
+      // Hang for request to the empty.html
+      server.setRoute('/empty.html', () => {});
+      const cause = new Error('original cause');
+      const reason = new Error('custom abort reason', {cause});
+      const abortController = new AbortController();
+      const navigation = page.goto(server.PREFIX + '/empty.html', {
+        signal: abortController.signal,
+      });
+      await server.waitForRequest('/empty.html');
+
+      abortController.abort(reason);
+      await expect(navigation).rejects.toBe(reason);
+      expect(reason.cause).toBe(cause);
+    });
     it('should not navigate when the signal is already aborted', async () => {
       const {page, server} = await getTestState();
 

@@ -502,7 +502,11 @@ export function fromAbortSignal(
       }).pipe(
         map(() => {
           if (signal.reason instanceof Error) {
-            signal.reason.cause = cause;
+            // The reason belongs to the caller, so only add a cause when we have
+            // one and it does not carry a cause already.
+            if (cause !== undefined && signal.reason.cause === undefined) {
+              signal.reason.cause = cause;
+            }
             throw signal.reason;
           }
 

@@ -152,7 +152,11 @@ export class LifecycleWatcher {
 
     if (signal) {
       const onAbort = () => {
-        if (signal.reason instanceof Error) {
+        // Do not replace a cause that the caller attached to the reason.
+        if (
+          signal.reason instanceof Error &&
+          signal.reason.cause === undefined
+        ) {
           signal.reason.cause = this.#error;
         }
         this.#terminationDeferred.reject(signal.reason);
